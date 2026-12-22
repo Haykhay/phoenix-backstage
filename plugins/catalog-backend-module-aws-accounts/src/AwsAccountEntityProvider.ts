@@ -78,12 +78,21 @@ export class AwsAccountEntityProvider implements EntityProvider {
       startKey = out.LastEvaluatedKey as Record<string, unknown> | undefined;
     } while (startKey);
 
+    // Provider-managed entities must carry the managed-by-location annotations,
+    // or the catalog drops them during processing (they never become
+    // queryable). Use the same value as the mutation's locationKey.
+    const location = `aws-account-registry:${this.options.tableName}`;
     await this.connection.applyMutation({
       type: 'full',
-      entities: items.map(item => ({
-        entity: projectItem(item),
-        locationKey: `aws-account-registry:${this.options.tableName}`,
-      })),
+      entities: items.map(item => {
+        const entity = projectItem(item);
+        entity.metadata.annotations = {
+          ...entity.metadata.annotations,
+          'backstage.io/managed-by-location': location,
+          'backstage.io/managed-by-origin-location': location,
+        };
+        return { entity, locationKey: location };
+      }),
     });
 
     this.options.logger.info(

@@ -58,10 +58,23 @@ export const orchestratorPlugin = createBackendPlugin({
           client as unknown as MinimalKnex,
         );
         const credentials = await auth.getOwnServiceCredentials();
-        const entities = await catalog.getEntities(
-          { filter: { kind: 'Resource', 'spec.type': 'phoenix-component' } },
-          { credentials },
-        );
+        // Best-effort: plugins initialise in parallel, so the catalog's API may
+        // not be serving yet when the orchestrator starts. A transient failure
+        // here must not crash the whole backend — degrade to empty maps and log.
+        let entities: Awaited<ReturnType<typeof catalog.getEntities>> = {
+          items: [],
+        };
+        try {
+          entities = await catalog.getEntities(
+            { filter: { kind: 'Resource', 'spec.type': 'phoenix-component' } },
+            { credentials },
+          );
+        } catch (error) {
+          logger.warn(
+            `orchestrator: could not read the component catalog at startup ` +
+              `(${error}); starting with empty dependency/approval maps`,
+          );
+        }
         const componentDependencies = Object.fromEntries(
           entities.items.flatMap(entity => {
             const component = entity.metadata.annotations?.['phoenix/module'];

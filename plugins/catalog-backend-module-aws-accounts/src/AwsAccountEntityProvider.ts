@@ -42,6 +42,17 @@ export class AwsAccountEntityProvider implements EntityProvider {
 
   async connect(connection: EntityProviderConnection): Promise<void> {
     this.connection = connection;
+
+    // Scan once immediately so accounts appear in the catalog promptly after
+    // startup, rather than only on the scheduler's first fire (which can lag by
+    // minutes). Best-effort: a transient failure (e.g. the registry not yet
+    // reachable) is retried by the scheduled task below.
+    await this.refresh().catch(error =>
+      this.options.logger.warn(
+        `aws-account-registry: initial scan failed (${error}); the scheduled task will retry`,
+      ),
+    );
+
     await this.options.taskRunner.run({
       id: this.getProviderName(),
       fn: async () => {
